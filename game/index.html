@@ -55,7 +55,16 @@ function difficulty() {
 function spawnMeteor() {
   const d = difficulty();
   const r = 26 + Math.random() * 34;
-  meteors.push({ x: 40 + Math.random() * (W - 80), y: -60, r,
+  let x = 40 + Math.random() * (W - 80);
+  // Fairness: don't stack a fresh meteor on top of one that just spawned —
+  // two overlapping rocks read as a single rock on screen but kill with a
+  // wider combined hitbox, so re-roll the x position a few times instead.
+  for (let tries = 0; tries < 3; tries++) {
+    const clash = meteors.some(m => m.y < 140 && Math.abs(m.x - x) < r + m.r);
+    if (!clash) break;
+    x = 40 + Math.random() * (W - 80);
+  }
+  meteors.push({ x, y: -60, r,
                  vy: d.meteorSpeed * (0.8 + Math.random() * 0.5),
                  vx: (Math.random() - 0.5) * 1.6, rot: Math.random() * Math.PI * 2,
                  vr: (Math.random() - 0.5) * 0.06, craters: Array.from({length: 4},
