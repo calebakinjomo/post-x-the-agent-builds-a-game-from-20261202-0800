@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>STARFALL DODGE — built from one prompt</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #050514; height: 100%; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<canvas id="game" width="1080" height="1920"></canvas>
+<script>
+"use strict";
+const W = 1080, H = 1920;
+const cv = document.getElementById("game");
+const ctx = cv.getContext("2d");
+
+// ---------- background stars ----------
+const bgStars = [];
+for (let i = 0; i < 160; i++) {
+  bgStars.push({ x: Math.random() * W, y: Math.random() * H, r: Math.random() * 2.2 + 0.6,
+                 tw: Math.random() * Math.PI * 2, sp: 0.4 + Math.random() * 1.4 });
+}
+
+// ---------- game state ----------
+const ship = { x: W / 2, y: H - 300, vx: 0, vy: 0, r: 34 };
+let meteors = [], stars = [], particles = [];
+let floaters = []; // floating "+1 CLOSE!" popups
+let score = 0, best = 0, alive = true, started = false, t = 0, spawnT = 0, starT = 0;
+let flash = 0;
+
+const keys = {};
+addEventListener("keydown", (e) => {
+  keys[e.key.toLowerCase()] = true;
+  if (["arrowup","arrowdown","arrowleft","arrowright"," "].includes(e.key.toLowerCase())) e.preventDefault();
+  if (!started) { started = true; }
+  if (!alive && (e.key === "r" || e.key === "R" || e.key === " ")) reset();
+});
+addEventListener("keyup", (e) => { keys[e.key.toLowerCase()] = false; });
+cv.addEventListener("pointerdown", () => { if (!started) started = true; if (!alive) reset(); });
+
+function reset() {
+  meteors = []; stars = []; particles = []; floaters = [];
+  ship.x = W / 2; ship.y = H - 300; ship.vx = 0; ship.vy = 0;
+  score = 0; alive = true; started = true; t = 0; spawnT = 0; starT = 0; flash = 0;
+}
+
+function difficulty() {
+  // speed + density rise with the score
+  return { meteorSpeed: 5 + score * 0.12, spawnEvery: Math.max(14, 42 - score * 0.55) };
+}
+
+function spawnMeteor() {
+  const d = difficulty();
+  const r = 26 + Math.random() * 34;
+  meteors.push({ x: 40 + Math.random() * (W - 80), y: -60, r,
+                 vy: d.meteorSpeed * (0.8 + Math.random() * 0.5),
+                 vx: (Math.random() - 0.5) * 1.6, rot: Math.random() * Math.PI * 2,
+                 vr: (Math.random() - 0.5) * 0.06, craters: Array.from({length: 4},
+                   () => ({ dx: (Math.random()-0.5)*r, dy: (Math.random()-0.5)*r, rr: r*0.18 })) });
+}
+function spawnStar() {
+  stars.push({ x: 60 + Math.random() * (W - 120), y: -40, r: 26, vy: 4.5,
+               phase: Math.random() * Math.PI * 2 });
+}
+function burst(x, y, color, n) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, sp = 2 + Math.random() * 7;
+    particles.push({ x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+                     life: 30 + Math.random() * 20, color, r: 2 + Math.random() * 4 });
+  }
+}
+
+function update() {
+  t++;
+  for (const s of bgStars) { s.y += s.sp; if (s.y > H) { s.y = -4; s.x = Math.random() * W; } s.tw += 0.05; }
+  if (flash > 0) flash--;
+
+  if (!started || !alive) {
+    for (const p of particles) { p.x += p.vx; p.y += p.vy; p.life--; }
+    particles = particles.filter(p => p.life > 0);
+    return;
+  }
+
+  // --- ship steering (arrows / WASD), smooth accel + drag ---
+  const ax = (keys["arrowright"] || keys["d"] ? 1 : 0) - (keys["arrowleft"] || keys["a"] ? 1 : 0);
+  const ay = (keys["arrowdown"] || keys["s"] ? 1 : 0) - (keys["arrowup"] || keys["w"] ? 1 : 0);
+  ship.vx += ax * 1.6; ship.vy += ay * 1.6;
+  ship.vx *= 0.86; ship.vy *= 0.86;
+  ship.x += ship.vx; ship.y += ship.vy;
+  ship.x = Math.max(50, Math.min(W - 50, ship.x));
+  ship.y = Math.max(H * 0.45, Math.min(H - 140, ship.y));
+
+  // --- spawns ---
+  const d = difficulty();
+  if (++spawnT >= d.spawnEvery) { spawnT = 0; spawnMeteor(); }
+  if (++starT >= 55) { starT = 0; spawnStar(); }
+
+  // --- meteors ---
+  for (const m of meteors) {
+    const wasAbove = m.y < ship.y - ship.r;
+    m.y += m.vy; m.x += m.vx; m.rot += m.vr;
+    // near-miss bonus: a meteor that slips past just beside the ship
+    if (wasAbove && m.y >= ship.y - ship.r && alive) {
+      const dx = Math.abs(m.x - ship.x);
+      if (dx > m.r * 0.82 + ship.r * 0.8 && dx < m.r + ship.r + 70) {
+        score += 1;
+        floaters.push({ x: ship.x, y: ship.y - 70, life: 40, text: "CLOSE! +1" });
+      }
+    }
+  }
+  meteors = meteors.filter(m => m.y < H + 80);
+
+  // --- stars ---
+  for (const s of stars) { s.y += s.vy; s.phase += 0.12; }
+  stars = stars.filter(s => s.y < H + 60);
+
+  // --- collisions ---
+  for (const m of meteors) {
+    const dx = m.x - ship.x, dy = m.y - ship.y;
+    if (dx * dx + dy * dy < (m.r * 0.82 + ship.r * 0.8) * (m.r * 0.82 + ship.r * 0.8)) {
+      alive = false; flash = 14;
+      burst(ship.x, ship.y, "#ff5a3c", 60); burst(ship.x, ship.y, "#ffd23c", 40);
+      best = Math.max(best, score);
+      break;
+    }
+  }
+  if (alive) {
+    for (let i = stars.length - 1; i >= 0; i--) {
+      const s = stars[i];
+      const dx = s.x - ship.x, dy = s.y - ship.y;
+      if (dx * dx + dy * dy < (s.r + ship.r) * (s.r + ship.r)) {
+        score += 10;
+        burst(s.x, s.y, "#ffd23c", 22);
+        stars.splice(i, 1);
+      }
+    }
+  }
+  for (const p of particles) { p.x += p.vx; p.y += p.vy; p.vy += 0.08; p.life--; }
+  particles = particles.filter(p => p.life > 0);
+  for (const f of floaters) { f.y -= 2.2; f.life--; }
+  floaters = floaters.filter(f => f.life > 0);
+}
+
+function drawShip() {
+  ctx.save();
+  ctx.translate(ship.x, ship.y);
+  // engine glow
+  const g = ctx.createRadialGradient(0, 30, 2, 0, 30, 46);
+  g.addColorStop(0, "rgba(80,200,255,0.9)"); g.addColorStop(1, "rgba(80,200,255,0)");
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 30, 46, 0, Math.PI * 2); ctx.fill();
+  // hull
+  ctx.fillStyle = "#e8f4ff";
+  ctx.beginPath();
+  ctx.moveTo(0, -42); ctx.lineTo(26, 22); ctx.lineTo(12, 30); ctx.lineTo(0, 18);
+  ctx.lineTo(-12, 30); ctx.lineTo(-26, 22); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "#37b6ff";
+  ctx.beginPath(); ctx.moveTo(0, -42); ctx.lineTo(10, 8); ctx.lineTo(-10, 8); ctx.closePath(); ctx.fill();
+  // cockpit
+  ctx.fillStyle = "#0b2a4a";
+  ctx.beginPath(); ctx.arc(0, -8, 9, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+
+function drawMeteor(m) {
+  ctx.save();
+  ctx.translate(m.x, m.y); ctx.rotate(m.rot);
+  const g = ctx.createRadialGradient(-m.r * 0.3, -m.r * 0.3, m.r * 0.1, 0, 0, m.r * 1.15);
+  g.addColorStop(0, "#8a5a3b"); g.addColorStop(0.7, "#5d3a26"); g.addColorStop(1, "#3a2216");
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  for (let i = 0; i <= 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    const rr = m.r * (0.86 + 0.14 * Math.sin(a * 3 + m.rot));
+    const px = Math.cos(a) * rr, py = Math.sin(a) * rr;
+    i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+  }
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "rgba(0,0,0,0.35)";
+  for (const c of m.craters) { ctx.beginPath(); ctx.arc(c.dx, c.dy, c.rr, 0, Math.PI * 2); ctx.fill(); }
+  // hot rim
+  ctx.strokeStyle = "rgba(255,120,50,0.55)"; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(0, 0, m.r * 0.94, -0.6, 1.1); ctx.stroke();
+  ctx.restore();
+}
+
+function drawStar(s) {
+  const pulse = 1 + Math.sin(s.phase) * 0.15;
+  ctx.save();
+  ctx.translate(s.x, s.y); ctx.scale(pulse, pulse);
+  ctx.shadowColor = "#ffd23c"; ctx.shadowBlur = 26;
+  ctx.fillStyle = "#ffd23c";
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 - Math.PI / 2;
+    const rr = i % 2 === 0 ? s.r : s.r * 0.45;
+    const px = Math.cos(a) * rr, py = Math.sin(a) * rr;
+    i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+  }
+  ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+
+function draw() {
+  // sky
+  const sky = ctx.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, "#070718"); sky.addColorStop(0.6, "#0b1030"); sky.addColorStop(1, "#1a0b2e");
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, W, H);
+  // nebula blobs
+  ctx.fillStyle = "rgba(90,40,160,0.10)";
+  ctx.beginPath(); ctx.arc(220, 420, 320, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = "rgba(20,90,160,0.10)";
+  ctx.beginPath(); ctx.arc(880, 1100, 380, 0, Math.PI * 2); ctx.fill();
+  // background stars
+  for (const s of bgStars) {
+    ctx.globalAlpha = 0.35 + 0.65 * Math.abs(Math.sin(s.tw));
+    ctx.fillStyle = "#cfe4ff";
+    ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  for (const s of stars) drawStar(s);
+  for (const m of meteors) drawMeteor(m);
+  for (const p of particles) {
+    ctx.globalAlpha = Math.max(0, p.life / 50);
+    ctx.fillStyle = p.color;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  if (alive) drawShip();
+
+  // floating near-miss popups
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  for (const f of floaters) {
+    ctx.globalAlpha = Math.max(0, f.life / 40);
+    ctx.fillStyle = "#7ee2ff";
+    ctx.font = "700 44px system-ui, sans-serif";
+    ctx.fillText(f.text, f.x, f.y);
+  }
+  ctx.globalAlpha = 1;
+
+  // HUD
+  ctx.fillStyle = "rgba(5,5,20,0.55)";
+  ctx.fillRect(0, 0, W, 150);
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "700 64px system-ui, sans-serif";
+  ctx.textAlign = "left"; ctx.textBaseline = "middle";
+  ctx.fillText("SCORE  " + score, 48, 78);
+  ctx.textAlign = "right";
+  ctx.fillStyle = "#9fb6ff";
+  ctx.font = "600 40px system-ui, sans-serif";
+  ctx.fillText("BEST  " + best, W - 48, 78);
+
+  if (!started) {
+    ctx.fillStyle = "rgba(5,5,20,0.72)"; ctx.fillRect(0, 0, W, H);
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#ffd23c";
+    ctx.font = "800 110px system-ui, sans-serif";
+    ctx.fillText("STARFALL", W / 2, H / 2 - 260);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "800 110px system-ui, sans-serif";
+    ctx.fillText("DODGE", W / 2, H / 2 - 130);
+    ctx.fillStyle = "#cfe4ff";
+    ctx.font = "500 46px system-ui, sans-serif";
+    ctx.fillText("Steer with arrow keys or WASD", W / 2, H / 2 + 40);
+    ctx.fillText("Dodge the meteors. Grab the stars.", W / 2, H / 2 + 110);
+    ctx.fillStyle = "#ffd23c";
+    ctx.font = "700 52px system-ui, sans-serif";
+    ctx.fillText("Press any key to play", W / 2, H / 2 + 260);
+  } else if (!alive) {
+    ctx.fillStyle = "rgba(20,2,8,0.66)"; ctx.fillRect(0, 0, W, H);
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#ff5a3c";
+    ctx.font = "800 120px system-ui, sans-serif";
+    ctx.fillText("GAME OVER", W / 2, H / 2 - 160);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "700 72px system-ui, sans-serif";
+    ctx.fillText("SCORE  " + score, W / 2, H / 2 - 20);
+    ctx.fillStyle = "#cfe4ff";
+    ctx.font = "600 48px system-ui, sans-serif";
+    ctx.fillText("Press R to fly again", W / 2, H / 2 + 110);
+  }
+
+  if (flash > 0) {
+    ctx.fillStyle = "rgba(255,60,40," + (flash / 14 * 0.5) + ")";
+    ctx.fillRect(0, 0, W, H);
+  }
+}
+
+// Fixed timestep: the game advances in 60Hz ticks no matter how fast or
+// slow frames are drawn (slow screen-recording still plays at real speed).
+let lastNow = 0, acc = 0;
+function loop(now) {
+  if (!lastNow) lastNow = now;
+  acc += Math.min(now - lastNow, 100);
+  lastNow = now;
+  let n = 0;
+  while (acc >= 1000 / 60 && n < 5) { update(); acc -= 1000 / 60; n++; }
+  if (n === 5) acc = 0; // never spiral after a long stall
+  draw();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+// Driver hook for scripted capture: read-only snapshot of the live state.
+window.__starfall = {
+  state() {
+    return {
+      alive, started, score, best, t,
+      ship: { x: ship.x, y: ship.y, vx: ship.vx, vy: ship.vy },
+      meteors: meteors.map(m => ({ x: m.x, y: m.y, r: m.r, vy: m.vy, vx: m.vx })),
+      stars: stars.map(s => ({ x: s.x, y: s.y })),
+    };
+  },
+  reset,
+};
+</script>
+</body>
+</html>

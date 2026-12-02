@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: "JetBrains Mono"; src: url("JetBrainsMono-Bold.ttf") format("truetype"); font-weight: 700; }
+  html, body { margin: 0; padding: 0; width: 1080px; height: 1920px; background: #0b0f14; overflow: hidden;
+    font-family: "JetBrains Mono", ui-monospace, monospace; }
+  .wrap { padding: 120px 64px 0 64px; }
+  .title { color: #7ee2ff; font-size: 42px; font-weight: 700; letter-spacing: 3px; margin-bottom: 44px; }
+  .term { background: #05070a; border: 2px solid #1e2a38; border-radius: 28px; padding: 48px 44px;
+    height: 1080px; box-sizing: border-box; }
+  .line { color: #c9d6e8; font-size: 30px; line-height: 1.85; white-space: pre-wrap; word-break: break-all; }
+  .line .p { color: #58d68d; }
+  .line .cmd { color: #ffd23c; }
+  .line .ok { color: #58d68d; font-weight: 700; }
+  .line .dim { color: #5f7089; }
+  .line .file { color: #7ee2ff; }
+  .caret { display: inline-block; width: 20px; height: 38px; background: #c9d6e8; vertical-align: -4px;
+    animation: blink 0.7s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .done { margin-top: 60px; text-align: center; color: #58d68d; font-size: 58px; font-weight: 700;
+    opacity: 0; transition: opacity 0.5s; }
+  .done.on { opacity: 1; }
+  .done small { display: block; color: #c9d6e8; font-size: 36px; margin-top: 18px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="title">▸ AGENT WORKING…</div>
+  <div class="term" id="term"></div>
+  <div class="done" id="done">✓ GAME BUILT<small>one file · zero libraries · ready to play</small></div>
+</div>
+<script>
+const LINES = [
+  { html: '<span class="p">agent@makefun</span> <span class="dim">~/starfall</span> <span class="cmd">$</span> build game from prompt…' },
+  { html: '<span class="dim">  reading prompt… 1 file, no libs, canvas</span>' },
+  { html: '<span class="dim">  scaffolding</span> <span class="file">game/index.html</span>' },
+  { html: '<span class="dim">  + ship steering (arrows / WASD) ..... ok</span>' },
+  { html: '<span class="dim">  + falling meteors, rising speed ...... ok</span>' },
+  { html: '<span class="dim">  + collectible stars, score HUD ....... ok</span>' },
+  { html: '<span class="dim">  + near-miss bonus, game over ......... ok</span>' },
+  { html: '<span class="ok">✓ 322 lines written — game/index.html</span>' },
+  { html: '<span class="p">agent@makefun</span> <span class="dim">~/starfall</span> <span class="cmd">$</span> play it' },
+];
+const term = document.getElementById("term");
+const caret = document.createElement("span"); caret.className = "caret";
+let li = 0;
+function next() {
+  if (li < LINES.length) {
+    const div = document.createElement("div");
+    div.className = "line"; div.innerHTML = LINES[li].html;
+    term.appendChild(div);
+    term.appendChild(caret);
+    li++;
+    setTimeout(next, li === 1 ? 900 : 750);
+  } else {
+    setTimeout(() => document.getElementById("done").classList.add("on"), 500);
+  }
+}
+setTimeout(next, 600);
+</script>
+</body>
+</html>
